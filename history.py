@@ -99,6 +99,9 @@ def record_alerts(alerts: list[Alert]) -> int:
             "entry_date":      entry_date,
             "tier":             alert.tier,
             "ticker":           alert.ticker,
+            # First line of the alert email, so the weekly digest can list the
+            # week's signals from this log instead of from its own run.
+            "headline":         alert.message.splitlines()[0],
             "score":            alert.score,
             "direction":        alert.meta.get("direction", "buy"),
             "n_members":        alert.meta.get("n_members", 0),
@@ -128,6 +131,20 @@ def record_alerts(alerts: list[Alert]) -> int:
         save_history(records)
         print(f"  ✓ Recorded {added} alert(s) to history")
     return added
+
+
+def recent_alerts(days: int = 7, today: datetime | None = None) -> list[dict]:
+    """
+    Alerts the log says fired in the last `days` calendar days (today included),
+    strongest first. The digest reads this rather than the alerts its own run
+    found, because weekday runs have already alerted and marked those trades
+    seen — the Sunday run alone almost always finds nothing new.
+    """
+    today = today or datetime.now()
+    since = (today - timedelta(days=days - 1)).strftime("%Y-%m-%d")
+    until = today.strftime("%Y-%m-%d")
+    recent = [r for r in load_history() if since <= r.get("fired_date", "") <= until]
+    return sorted(recent, key=lambda r: r.get("score", 0), reverse=True)
 
 
 # ── Control group ─────────────────────────────────────────────────────────────

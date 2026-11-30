@@ -158,7 +158,7 @@ def run_forever() -> None:
                 (now - last_daily_digest).days >= 1
             ) and now.hour >= 8:
                 print("\nSending daily digest...")
-                send_summary(alerts, trades)
+                send_summary(history.recent_alerts(days=1), trades)
                 last_daily_digest = now
 
         except KeyboardInterrupt:
@@ -269,7 +269,10 @@ Examples:
         # email can report whether past signals actually beat SPY.
         history.score_all()
         performance = history.format_summary(history.performance_summary())
-        send_summary(alerts, trades, performance)
+        # Weekday runs already sent this week's alerts and marked their trades
+        # seen, so this run's own `alerts` is nearly always empty. Count the
+        # week from the alert log instead, the same log the performance uses.
+        send_summary(history.recent_alerts(days=7), trades, performance)
         print("\n✓ Digest sent.")
         if args.export:
             export.build(alerts, trades, insider, win_rates)
