@@ -479,6 +479,53 @@ def test_history_under_cap_is_untouched(stub_state, monkeypatch):
     assert stub_state[config.HISTORY_FILE] == records
 
 
+# ── Weekly digest alert count ─────────────────────────────────────────────────
+
+def test_record_alerts_stores_headline(stub_state, monkeypatch):
+    monkeypatch.setattr(history, "_get_price", lambda t, d: 100.0)
+    alert = analyzer.Alert(tier="cluster", ticker="NVDA", trades=[trade()],
+                           message="⚡ CLUSTER: 3 members bought NVDA\nMembers: A, B, C")
+    history.record_alerts([alert])
+    (record,) = stub_state[config.HISTORY_FILE]
+    assert record["headline"] == "⚡ CLUSTER: 3 members bought NVDA"
+
+
+def test_recent_alerts_covers_the_last_seven_days_strongest_first(stub_state):
+    """Weekday alerts must reach the Sunday digest; last Sunday's must not repeat."""
+    stub_state[config.HISTORY_FILE] = [
+        {"id": "a", "fired_date": "2026-11-22", "tier": "cluster", "ticker": "OLD", "score": 90},
+        {"id": "b", "fired_date": "2026-11-23", "tier": "cluster", "ticker": "MON", "score": 40},
+        {"id": "c", "fired_date": "2026-11-26", "tier": "cluster", "ticker": "THU", "score": 80},
+        {"id": "d", "fired_date": "2026-11-29", "tier": "cluster", "ticker": "SUN", "score": 60},
+    ]
+    recent = history.recent_alerts(days=7, today=datetime(2026, 11, 29, 14, 0))
+    assert [r["ticker"] for r in recent] == ["THU", "SUN", "MON"]
+
+
+def test_weekly_digest_counts_logged_alerts(stub_state, monkeypatch):
+    """The digest's count and Strongest Signals come from the log it is handed."""
+    sent = {}
+    monkeypatch.setattr(notifier, "_send_email",
+                        lambda subj, text, html: sent.update(subject=subj, text=text, html=html))
+    monkeypatch.setattr(notifier, "generate_weekly_intelligence", lambda *a, **k: None)
+    monkeypatch.setattr(notifier, "sector_map", lambda tickers: {})
+
+    records = [
+        {"tier": "cluster", "ticker": "NVDA", "score": 80,
+         "headline": "⚡ CLUSTER: 3 members bought NVDA"},
+        # Logged before headlines were stored.
+        {"tier": "watchlist", "ticker": "AAPL", "score": 50,
+         "direction": "sell", "fired_date": "2026-11-25"},
+    ]
+    notifier.send_summary(records, [], performance=None)
+
+    assert "2 alert(s)" in sent["subject"]
+    assert "Alerts:  2" in sent["text"]
+    assert "⚡ CLUSTER: 3 members bought NVDA" in sent["text"]
+    assert "AAPL SELL alert on 2026-11-25" in sent["text"]
+    assert "No alerts this week." not in sent["html"]
+
+
 # ── Seen-state pruning ────────────────────────────────────────────────────────
 
 def test_prune_drops_keys_past_the_retention_window():

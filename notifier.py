@@ -774,9 +774,19 @@ def generate_weekly_intelligence(
     return _gemini_generate(prompt, max_tokens=config.AI_WEEKLY_MAX_TOKENS)
 
 
-def send_summary(alerts: list[Alert], trades: list[dict], performance: str | None = None) -> None:
+def _record_headline(record: dict) -> str:
+    """One line for an alert-log record. Records logged before headlines were
+    stored fall back to what the log does hold."""
+    return record.get("headline") or (
+        f"{record['ticker']} {record.get('direction', 'buy').upper()} "
+        f"alert on {record.get('fired_date', '?')}"
+    )
+
+
+def send_summary(alerts: list[dict], trades: list[dict], performance: str | None = None) -> None:
     """
     Send the weekly Sunday digest email.
+    `alerts` are alert-log records (history.recent_alerts), not this run's Alerts.
     Sections: sector activity, strongest signals, alert performance vs SPY
     (from history.format_summary), legislative intelligence (Gemini).
     """
@@ -816,8 +826,8 @@ def send_summary(alerts: list[Alert], trades: list[dict], performance: str | Non
     text_lines += ["", "── Strongest Signals ──"]
     if alerts:
         for a in alerts[:5]:
-            label = TIER_LABELS.get(a.tier, a.tier.upper())
-            text_lines.append(f"  [{label}] {a.ticker}: {a.message.splitlines()[0]}")
+            label = TIER_LABELS.get(a["tier"], a["tier"].upper())
+            text_lines.append(f"  [{label}] {a['ticker']}: {_record_headline(a)}")
     else:
         text_lines.append("  No alerts this week.")
 
@@ -856,9 +866,9 @@ def send_summary(alerts: list[Alert], trades: list[dict], performance: str | Non
     signal_items = ""
     if alerts:
         for a in alerts[:5]:
-            fg, bg = TIER_COLORS.get(a.tier, ("#6b7280", "#f3f4f6"))
-            label  = TIER_LABELS.get(a.tier, a.tier.upper())
-            first_line = a.message.splitlines()[0]
+            fg, bg = TIER_COLORS.get(a["tier"], ("#6b7280", "#f3f4f6"))
+            label  = TIER_LABELS.get(a["tier"], a["tier"].upper())
+            first_line = escape(_record_headline(a))
             signal_items += f"""
         <li style="margin:6px 0;padding:10px 14px;background:#f9fafb;border-radius:6px;
                    font-size:13px;display:flex;align-items:center;gap:10px;">
